@@ -673,7 +673,9 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 			if let action = self.toggleArticleReadStatusAction(article) {
 				markActions.append(action)
 			}
-			markActions.append(self.toggleArticleStarStatusAction(article))
+			let starAction = self.toggleArticleStarStatusAction(article)
+			starAction.accessibilityIdentifier = Self.starActionID
+			markActions.append(starAction)
 			if let action = self.markAboveAsReadAction(article, indexPath: firstIndex) {
 				markActions.append(action)
 			}
@@ -715,6 +717,46 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 			return UIMenu(title: "", children: menuElements)
 
 		})
+	}
+
+	private static let starActionID = "NetNewsWire.Timeline.Star"
+
+	func collectionView(_ collectionView: UICollectionView, willDisplayContextMenu configuration: UIContextMenuConfiguration, animator: (any UIContextMenuInteractionAnimating)?) {
+		guard (26...27).contains(ProcessInfo.processInfo.operatingSystemVersion.majorVersion) else { return }
+
+		animator?.addAnimations { [weak collectionView] in
+			guard let window = collectionView?.window, let menu = Self.timelineMenu(in: window), menu !== collectionView else { return }
+
+			// On iOS 26, a wrapped command can leave two points of trailing
+			// padding outside the menu. UIKit then stops tracking a vertical
+			// drag across actions. Leave genuinely scrollable menus alone.
+			let insets = menu.adjustedContentInset
+			let height = menu.bounds.height - insets.top - insets.bottom
+			let overflow = menu.contentSize.height - height
+			guard overflow > 0, overflow <= 2, menu.numberOfSections > 0 else { return }
+
+			let section = menu.numberOfSections - 1
+			let count = menu.numberOfItems(inSection: section)
+			guard count > 0, let last = menu.layoutAttributesForItem(at: IndexPath(item: count - 1, section: section)),
+				  last.frame.maxY <= height else { return }
+
+			menu.contentSize.height = height
+		}
+	}
+
+	// UIKit doesn't expose the menu list directly. Only adjust the list
+	// containing our action, without depending on UIKit class names.
+	private static func timelineMenu(in view: UIView, list: UICollectionView? = nil) -> UICollectionView? {
+		let list = view as? UICollectionView ?? list
+		if let list, view.accessibilityIdentifier == starActionID {
+			return list
+		}
+		for child in view.subviews.reversed() {
+			if let menu = timelineMenu(in: child, list: list) {
+				return menu
+			}
+		}
+		return nil
 	}
 
 	func collectionView(_ collectionView: UICollectionView, willPerformPreviewActionForMenuWith configuration: UIContextMenuConfiguration, animator: any UIContextMenuInteractionCommitAnimating) {
